@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -33,11 +34,10 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import java.io.File
-import java.util.Locale
 
 private val Bg = Color(0xFF090B12)
 private val Panel = Color(0xFF151925)
-private val Accent = Color(0xFF7657FF)
+private val Accent = Color(0xFF8B5CFF)
 private val Muted = Color(0xFF9AA3B5)
 
 class MainActivity : ComponentActivity() {
@@ -50,208 +50,170 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun KageStudioApp() {
     val context = LocalContext.current
-    var videoUri by remember { mutableStateOf<Uri?>(null) }
-    var videoName by remember { mutableStateOf("Nenhum vídeo selecionado") }
-    var startSeconds by remember { mutableStateOf("0") }
-    var endSeconds by remember { mutableStateOf("10") }
-    var status by remember { mutableStateOf("Importe um vídeo para começar.") }
+    val clips = remember { mutableStateListOf<Uri>() }
+    val images = remember { mutableStateListOf<Uri>() }
+    val audios = remember { mutableStateListOf<Uri>() }
+    var selected by remember { mutableIntStateOf(0) }
+    val videoUri = clips.getOrNull(selected)
+    var start by remember { mutableStateOf("0") }
+    var end by remember { mutableStateOf("10") }
+    var titleText by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Importe vídeos para começar.") }
     var exporting by remember { mutableStateOf(false) }
-    var exportedPath by remember { mutableStateOf<String?>(null) }
+    var exported by remember { mutableStateOf<String?>(null) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            videoUri = uri
-            videoName = uri.lastPathSegment?.substringAfterLast('/') ?: "Vídeo selecionado"
-            startSeconds = "0"
-            endSeconds = "10"
-            exportedPath = null
-            status = "Vídeo carregado. Ajuste o trecho e exporte."
-        }
+    fun keep(uri: Uri) {
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
+        list.forEach { keep(it); if (!clips.contains(it)) clips.add(it) }
+        if (list.isNotEmpty()) { selected = clips.lastIndex; start = "0"; end = "10"; status = "${list.size} vídeo(s) adicionados à timeline." }
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
+        list.forEach { keep(it); if (!images.contains(it)) images.add(it) }
+        if (list.isNotEmpty()) status = "${list.size} imagem(ns)/GIF(s) adicionados à biblioteca."
+    }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { list ->
+        list.forEach { keep(it); if (!audios.contains(it)) audios.add(it) }
+        if (list.isNotEmpty()) status = "${list.size} áudio(s) adicionados à biblioteca."
     }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Accent,
-            background = Bg,
-            surface = Panel,
-            onBackground = Color.White,
-            onSurface = Color.White
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Bg)
-                .verticalScroll(rememberScrollState())
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel, onSurface = Color.White)) {
+        Column(Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("KAGESTUDIO", color = Color.White, fontSize = 23.sp)
+                Column(Modifier.weight(1f)) {
+                    Text("KAGESTUDIO", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
                     Text("MOBILE VIDEO EDITOR", color = Accent, fontSize = 10.sp, letterSpacing = 2.sp)
                 }
-                Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
-                    Text("BETA 1.0", color = Muted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 11.sp)
-                }
+                Text("BETA 1.1", color = Muted, fontSize = 11.sp)
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("PRÉVIA", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                Surface(
-                    modifier = Modifier.fillMaxWidth().height(220.dp),
-                    color = Color.Black,
-                    shape = RoundedCornerShape(18.dp)
-                ) {
+            Text("PRÉVIA", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp)
+            Surface(Modifier.fillMaxWidth().height(225.dp), color = Color.Black, shape = RoundedCornerShape(16.dp)) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (videoUri != null) {
-                        AndroidView(
-                            factory = { ctx ->
-                                VideoView(ctx).apply {
-                                    setVideoURI(videoUri)
-                                    setOnPreparedListener { it.isLooping = true; start() }
-                                }
-                            },
-                            update = { view ->
-                                if (view.tag != videoUri) {
-                                    view.tag = videoUri
-                                    view.setVideoURI(videoUri)
-                                    view.setOnPreparedListener { it.isLooping = true; view.start() }
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        AndroidView(factory = { ctx -> VideoView(ctx).apply {
+                            setVideoURI(videoUri)
+                            setOnPreparedListener { it.isLooping = true; start() }
+                        } }, update = { view ->
+                            if (view.tag != videoUri) {
+                                view.tag = videoUri
+                                view.setVideoURI(videoUri)
+                                view.setOnPreparedListener { it.isLooping = true; view.start() }
+                            }
+                        }, modifier = Modifier.fillMaxSize())
                     } else {
-                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Icon(Icons.Default.Movie, contentDescription = null, tint = Muted, modifier = Modifier.size(42.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Text("Sua prévia aparecerá aqui", color = Muted, fontSize = 13.sp)
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.Movie, null, tint = Muted, modifier = Modifier.size(40.dp))
+                            Text("Sua prévia aparecerá aqui", color = Muted, fontSize = 12.sp)
                         }
                     }
+                    if (titleText.isNotBlank()) Text(titleText, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Center).padding(12.dp))
                 }
             }
-
-            Button(
-                onClick = { picker.launch(arrayOf("video/*")) },
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("IMPORTAR VÍDEO")
+            Text("O texto é uma sobreposição de prévia; ainda não é incorporado ao vídeo exportado.", color = Muted, fontSize = 10.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { videoPicker.launch(arrayOf("video/*")) }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("Vídeos")
+                }
+                OutlinedButton(onClick = { imagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) { Text("Imagens/GIF") }
             }
+            OutlinedButton(onClick = { audioPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text("＋ Importar músicas e áudios") }
 
-            Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("ARQUIVO", color = Muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
-                    Text(videoName, color = Color.White, fontSize = 14.sp)
-                    Text("EDITOR DE TRECHO", color = Color.White, fontSize = 15.sp)
-                    Text("Defina em segundos o início e o fim do vídeo.", color = Muted, fontSize = 12.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = startSeconds,
-                            onValueChange = { value -> startSeconds = value.filter { it.isDigit() }.take(6) },
-                            label = { Text("Início (s)") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = endSeconds,
-                            onValueChange = { value -> endSeconds = value.filter { it.isDigit() }.take(6) },
-                            label = { Text("Fim (s)") },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true
-                        )
-                    }
+            PanelCard("LINHA DO TEMPO • ${clips.size} clipe(s)") {
+                if (clips.isEmpty()) Text("Nenhum clipe adicionado.", color = Muted, fontSize = 12.sp)
+                clips.forEachIndexed { index, uri ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.ContentCut, contentDescription = null, tint = Accent)
-                        Spacer(Modifier.width(8.dp))
-                        Text("O trecho escolhido será renderizado em um novo MP4.", color = Muted, fontSize = 11.sp)
+                        Text("${index + 1}.", color = Accent, fontWeight = FontWeight.Bold)
+                        Text(uri.lastPathSegment?.substringAfterLast('/') ?: "Clipe", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                        TextButton(onClick = { selected = index; start = "0"; end = "10"; status = "Clipe ${index + 1} selecionado." }) { Text(if (selected == index) "Ativo" else "Editar") }
+                        TextButton(enabled = index > 0, onClick = {
+                            val item = clips.removeAt(index); clips.add(index - 1, item)
+                            selected = when (selected) { index -> index - 1; index - 1 -> index; else -> selected }
+                        }) { Text("↑") }
+                        TextButton(enabled = index < clips.lastIndex, onClick = {
+                            val item = clips.removeAt(index); clips.add(index + 1, item)
+                            selected = when (selected) { index -> index + 1; index + 1 -> index; else -> selected }
+                        }) { Text("↓") }
+                        TextButton(onClick = {
+                            clips.removeAt(index)
+                            selected = if (clips.isEmpty()) 0 else selected.coerceAtMost(clips.lastIndex)
+                            status = "Clipe removido."
+                        }) { Text("×", color = Color(0xFFFF7777)) }
                     }
+                    Divider(color = Color(0xFF303747))
                 }
+                Text("Selecione, reordene ou remova clipes. A exportação abaixo trabalha com o clipe ativo.", color = Muted, fontSize = 10.sp)
             }
 
-            Button(
-                onClick = {
+            PanelCard("TEXTO NA PRÉVIA") {
+                OutlinedTextField(value = titleText, onValueChange = { titleText = it }, label = { Text("Título ou legenda") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                TextButton(onClick = { titleText = "" }) { Text("Limpar texto") }
+            }
+
+            PanelCard("CORTE DO CLIPE ATIVO") {
+                Text(videoUri?.lastPathSegment?.substringAfterLast('/') ?: "Selecione um vídeo na timeline", color = Color.White, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = start, onValueChange = { start = it.filter(Char::isDigit).take(6) }, label = { Text("Início (s)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(value = end, onValueChange = { end = it.filter(Char::isDigit).take(6) }, label = { Text("Fim (s)") }, modifier = Modifier.weight(1f), singleLine = true)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.ContentCut, null, tint = Accent)
+                    Spacer(Modifier.width(7.dp))
+                    Text("Corte em segundos", color = Muted, fontSize = 11.sp)
+                }
+                Button(onClick = {
                     val uri = videoUri
-                    val start = startSeconds.toLongOrNull()
-                    val end = endSeconds.toLongOrNull()
-                    if (uri == null) {
-                        status = "Primeiro importe um vídeo."
-                    } else if (start == null || end == null || end <= start) {
-                        status = "Confira os tempos: o fim precisa ser maior que o início."
-                    } else {
-                        exporting = true
-                        exportedPath = null
-                        status = "Preparando exportação..."
+                    val from = start.toLongOrNull()
+                    val to = end.toLongOrNull()
+                    if (uri == null) status = "Importe e selecione um vídeo."
+                    else if (from == null || to == null || to <= from) status = "O fim precisa ser maior que o início."
+                    else {
+                        exporting = true; exported = null; status = "Exportando..."
                         try {
-                            val outputDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
-                            val output = File(outputDir, "KageStudio_${System.currentTimeMillis()}.mp4")
-                            val clipping = MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(start * 1000)
-                                .setEndPositionMs(end * 1000)
-                                .build()
-                            val mediaItem = MediaItem.Builder()
-                                .setUri(uri)
-                                .setClippingConfiguration(clipping)
-                                .build()
-                            val edited = EditedMediaItem.Builder(mediaItem).build()
-                            val transformer = Transformer.Builder(context)
-                                .addListener(object : Transformer.Listener {
-                                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                                        exporting = false
-                                        exportedPath = output.absolutePath
-                                        status = "Exportação concluída!"
-                                    }
-                                    override fun onError(
-                                        composition: androidx.media3.transformer.Composition,
-                                        exportResult: ExportResult,
-                                        exportException: ExportException
-                                    ) {
-                                        exporting = false
-                                        status = "Falha na exportação: ${exportException.message ?: "erro desconhecido"}"
-                                    }
-                                })
-                                .build()
-                            transformer.start(edited, output.absolutePath)
-                            status = "Exportando vídeo..."
-                        } catch (error: Exception) {
-                            exporting = false
-                            status = "Não foi possível exportar: ${error.message}"
-                        }
+                            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+                            val file = File(dir, "KageStudio_${System.currentTimeMillis()}.mp4")
+                            val clipping = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(from * 1000).setEndPositionMs(to * 1000).build()
+                            val item = MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
+                            val transformer = Transformer.Builder(context).addListener(object : Transformer.Listener {
+                                override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
+                                    exporting = false; exported = file.absolutePath; status = "Exportação concluída!"
+                                }
+                                override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
+                                    exporting = false; status = "Erro: ${exportException.message ?: "desconhecido"}"
+                                }
+                            }).build()
+                            transformer.start(EditedMediaItem.Builder(item).build(), file.absolutePath)
+                        } catch (e: Exception) { exporting = false; status = "Falha: ${e.message}" }
                     }
-                },
-                enabled = !exporting,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (exporting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    Spacer(Modifier.width(10.dp))
-                    Text("EXPORTANDO...")
-                } else {
-                    Icon(Icons.Default.SaveAlt, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("EXPORTAR MP4")
+                }, enabled = !exporting && videoUri != null, modifier = Modifier.fillMaxWidth()) {
+                    if (exporting) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    else { Icon(Icons.Default.SaveAlt, null); Spacer(Modifier.width(8.dp)); Text("EXPORTAR CLIPE MP4") }
                 }
             }
 
-            Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("STATUS", color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp)
-                    Text(status, color = Color.White, fontSize = 13.sp)
-                    if (exportedPath != null) {
-                        Text("Salvo no armazenamento privado do app:", color = Muted, fontSize = 11.sp)
-                        Text(exportedPath!!, color = Accent, fontSize = 10.sp)
-                    }
-                }
+            PanelCard("BIBLIOTECA DE MÍDIA") {
+                Text("Imagens/GIFs importados: ${images.size}", color = Color.White, fontSize = 12.sp)
+                images.forEach { Text(it.lastPathSegment?.substringAfterLast('/') ?: "Imagem", color = Muted, fontSize = 10.sp) }
+                Divider(color = Color(0xFF303747))
+                Text("Áudios importados: ${audios.size}", color = Color.White, fontSize = 12.sp)
+                audios.forEach { Text(it.lastPathSegment?.substringAfterLast('/') ?: "Áudio", color = Muted, fontSize = 10.sp) }
+                Text("A biblioteca já importa e organiza os arquivos. Mixagem de áudio, composição final de várias faixas e gravação de textos/GIFs no MP4 ainda precisam ser implementadas.", color = Muted, fontSize = 10.sp)
             }
+            PanelCard("STATUS") {
+                Text(status, color = Color.White, fontSize = 12.sp)
+                exported?.let { Text("Salvo em: $it", color = Accent, fontSize = 10.sp) }
+            }
+            Text("KageStudio Mobile • desenvolvimento em andamento", color = Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
+    }
+}
 
-            Text(
-                "KageStudio Mobile • Ferramentas avançadas serão adicionadas nas próximas versões.",
-                color = Muted,
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
-            )
+@Composable
+private fun PanelCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Muted, fontSize = 10.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold)
+            content()
         }
     }
 }

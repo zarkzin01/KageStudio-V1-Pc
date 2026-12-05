@@ -1,0 +1,50 @@
+name: Build GripCut for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "GripCut/**"
+      - ".github/workflows/build-gripcut-windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        working-directory: GripCut
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Download FFmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg
+          $ff = Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          $fp = Get-ChildItem ffmpeg -Recurse -Filter ffprobe.exe | Select-Object -First 1
+          Copy-Item $ff.FullName GripCut/ffmpeg.exe
+          Copy-Item $fp.FullName GripCut/ffprobe.exe
+      - name: Build executable
+        working-directory: GripCut
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name GripCut --add-binary "ffmpeg.exe;." --add-binary "ffprobe.exe;." app.py
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item GripCut/dist/GripCut.exe package/
+          Copy-Item GripCut/README.md package/
+          Compress-Archive -Path package/* -DestinationPath GripCut-Windows.zip -Force
+      - name: Upload executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GripCut-Windows
+          path: GripCut-Windows.zip
+          retention-days: 30
